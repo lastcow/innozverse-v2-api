@@ -1061,6 +1061,10 @@ app.get('/api/v1/workshops/my-registrations', authMiddleware, async (c) => {
     const registrations = await prisma.workshopRegistration.findMany({
       where: { userId: user.userId },
       include: {
+        attendees: {
+          select: { id: true, name: true, age: true, grade: true },
+          orderBy: { createdAt: 'asc' },
+        },
         workshop: {
           include: {
             registrations: { select: { seats: true } },
@@ -1082,6 +1086,7 @@ app.get('/api/v1/workshops/my-registrations', authMiddleware, async (c) => {
       capacity: r.workshop.capacity,
       registered: r.workshop.registrations.reduce((sum, reg) => sum + reg.seats, 0),
       seats: r.seats,
+      attendees: r.attendees,
       registeredAt: r.createdAt.toISOString(),
       // Consent record
       agreementAcceptedAt: r.agreementAcceptedAt ? r.agreementAcceptedAt.toISOString() : null,
@@ -1162,7 +1167,36 @@ app.post('/api/v1/workshops/:id/register', authMiddleware, async (c) => {
 
     let body = {};
     try { body = await c.req.json(); } catch {}
-    const seats = Math.max(1, Math.floor(Number(body.seats) || 1));
+
+    // Parse attendees: one row per kid. Fall back to `seats` for backwards-compat
+    // with any older clients still posting a seat count.
+    const rawAttendees = Array.isArray(body.attendees) ? body.attendees : [];
+    const attendees = rawAttendees
+      .map((a) => ({
+        name: typeof a?.name === 'string' ? a.name.trim() : '',
+        age: typeof a?.age === 'number' && Number.isInteger(a.age) ? a.age : null,
+        grade: typeof a?.grade === 'string' ? a.grade.trim() : null,
+      }))
+      .filter((a) => a.name.length > 0)
+      .map((a) => ({
+        name: a.name.slice(0, 100),
+        age: a.age !== null && a.age >= 3 && a.age <= 18 ? a.age : null,
+        grade: a.grade ? a.grade.slice(0, 50) : null,
+      }));
+
+    let seats;
+    if (attendees.length > 0) {
+      if (attendees.length > 50) {
+        return c.json({ error: 'Maximum 50 attendees per registration.' }, 400);
+      }
+      seats = attendees.length;
+    } else if (body.seats != null) {
+      // Legacy client: no attendees, just a seat count
+      seats = Math.max(1, Math.floor(Number(body.seats) || 1));
+    } else {
+      return c.json({ error: 'At least one attendee name is required.' }, 400);
+    }
+
     const mediaConsentGranted = body.mediaConsentGranted !== false; // default true
     const agreementVersion = 'MD-STEM-v1-2026-03-26';
     const agreementAcceptedAt = new Date(); // server-authoritative timestamp
@@ -1199,7 +1233,7 @@ app.post('/api/v1/workshops/:id/register', authMiddleware, async (c) => {
       return c.json({ error: 'You are already registered for this workshop.' }, 409);
     }
 
-    await prisma.workshopRegistration.create({
+    const registration = await prisma.workshopRegistration.create({
       data: {
         userId,
         workshopId,
@@ -1209,11 +1243,16 @@ app.post('/api/v1/workshops/:id/register', authMiddleware, async (c) => {
         agreementIp,
         agreementUserAgent,
         mediaConsentGranted,
+        ...(attendees.length > 0 ? { attendees: { create: attendees } } : {}),
       },
+      include: { attendees: true },
     });
 
     return c.json({
       message: 'Registered successfully',
+      registrationId: registration.id,
+      seats: registration.seats,
+      attendees: registration.attendees,
       agreementVersion,
       agreementAcceptedAt: agreementAcceptedAt.toISOString(),
       mediaConsentGranted,
@@ -1271,6 +1310,10 @@ app.get('/api/v1/workshops/:id/registrations', authMiddleware, requireRole('ADMI
           include: {
             user: {
               select: { id: true, email: true, fname: true, lname: true, createdAt: true },
+            },
+            attendees: {
+              select: { id: true, name: true, age: true, grade: true },
+              orderBy: { createdAt: 'asc' },
             },
           },
           orderBy: { createdAt: 'asc' },
