@@ -4,7 +4,7 @@ import { signIn } from 'next-auth/react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useState, Suspense } from 'react'
 import Link from 'next/link'
-import { AlertCircle } from 'lucide-react'
+import { AlertCircle, CheckCircle2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 export default function LoginPage() {
@@ -26,6 +26,7 @@ function LoginContent() {
   const callbackUrl = searchParams.get('callbackUrl') || '/'
   const urlError = searchParams.get('error')
   const isDeactivated = urlError === 'AccountDeactivated'
+  const passwordWasReset = searchParams.get('reset') === 'success'
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -128,6 +129,19 @@ function LoginContent() {
             </div>
           </div>
 
+          {/* Password reset success */}
+          {passwordWasReset && (
+            <div className="rounded-lg bg-green-50 border border-green-300 p-4 flex gap-3">
+              <CheckCircle2 className="w-5 h-5 text-green-600 flex-shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm font-medium text-green-800">Password reset</p>
+                <p className="text-sm text-green-700 mt-1">
+                  Your password has been updated. Sign in with your new password below.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Deactivated account alert */}
           {(isDeactivated || error === 'AccountDeactivated') && (
             <div className="rounded-lg bg-red-50 border border-red-300 p-4 flex gap-3">
@@ -167,9 +181,17 @@ function LoginContent() {
             </div>
 
             <div className="space-y-2">
-              <label htmlFor="password" className="block text-sm font-medium text-slate-700">
-                Password
-              </label>
+              <div className="flex items-baseline justify-between">
+                <label htmlFor="password" className="block text-sm font-medium text-slate-700">
+                  Password
+                </label>
+                <Link
+                  href="/auth/forgot-password"
+                  className="text-xs font-medium text-blue-600 hover:text-blue-700"
+                >
+                  Forgot password?
+                </Link>
+              </div>
               <input
                 id="password"
                 name="password"

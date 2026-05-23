@@ -62,6 +62,105 @@ async function refundOrder(order) {
   }
 }
 
+// ============================================================
+// Password reset helpers (token gen + email send via Mailgun REST)
+// ============================================================
+
+const PASSWORD_RESET_TTL_MIN = 30
+const PASSWORD_RESET_MAX_PER_HOUR = 3
+
+function generateResetTokenPair() {
+  const crypto = require('crypto')
+  const raw = crypto.randomBytes(32).toString('base64url')
+  const hash = crypto.createHash('sha256').update(raw).digest('hex')
+  return { raw, hash }
+}
+
+function hashResetToken(raw) {
+  const crypto = require('crypto')
+  return crypto.createHash('sha256').update(raw).digest('hex')
+}
+
+async function sendMailgunEmail({ to, subject, html }) {
+  const apiKey = process.env.MAILGUN_API_KEY
+  const domain = process.env.MAILGUN_DOMAIN
+  if (!apiKey || !domain) {
+    console.error('Mailgun not configured (MAILGUN_API_KEY/MAILGUN_DOMAIN missing)')
+    return { success: false, error: 'Email service not configured' }
+  }
+  const form = new URLSearchParams()
+  form.set('from', `innoZverse <noreply@${domain}>`)
+  form.set('to', to)
+  form.set('subject', subject)
+  form.set('html', html)
+  try {
+    const resp = await fetch(`https://api.mailgun.net/v3/${domain}/messages`, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Basic ' + Buffer.from(`api:${apiKey}`).toString('base64'),
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: form.toString(),
+    })
+    if (!resp.ok) {
+      const text = await resp.text()
+      console.error('Mailgun send failed', resp.status, text)
+      return { success: false, error: `Mailgun ${resp.status}` }
+    }
+    return { success: true }
+  } catch (err) {
+    console.error('Mailgun send threw:', err.message)
+    return { success: false, error: err.message }
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
+function wrapEmailShell(inner) {
+  return `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="margin:0;padding:0;background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <div style="max-width:560px;margin:0 auto;padding:40px 20px;">
+    <div style="background:white;border-radius:16px;padding:40px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">
+      <div style="text-align:center;margin-bottom:32px;"><h1 style="color:#202224;font-size:24px;font-weight:700;margin:0;">innoZverse</h1></div>
+      ${inner}
+      <hr style="border:none;border-top:1px solid #e2e8f0;margin:24px 0;" />
+      <p style="color:#94a3b8;font-size:12px;text-align:center;margin:0;">&copy; innoZverse. All rights reserved.</p>
+    </div>
+  </div>
+</body></html>`
+}
+
+function buildPasswordResetEmail({ userName, resetUrl, expiresInMinutes }) {
+  const n = escapeHtml(userName), u = escapeHtml(resetUrl)
+  return wrapEmailShell(`
+      <div style="margin-bottom:20px;"><span style="background-color:#EEF2FF;border-radius:8px;padding:8px 16px;color:#4379EE;font-size:13px;font-weight:600;display:inline-block;">Password Reset Requested</span></div>
+      <h2 style="color:#202224;font-size:20px;font-weight:600;margin:0 0 16px;">Hi ${n},</h2>
+      <p style="color:#374151;font-size:15px;line-height:1.6;margin:0 0 24px;">We received a request to reset the password for your innoZverse account. Click the button below to choose a new password. This link expires in <strong>${expiresInMinutes} minutes</strong>.</p>
+      <div style="text-align:center;margin:32px 0;"><a href="${u}" style="display:inline-block;background-color:#4379EE;color:white;text-decoration:none;padding:12px 32px;border-radius:12px;font-weight:600;font-size:15px;">Reset password</a></div>
+      <p style="color:#64748b;font-size:13px;line-height:1.5;margin:0 0 16px;">If the button doesn&rsquo;t work, copy and paste this link into your browser:<br><span style="color:#4379EE;word-break:break-all;font-family:Menlo,monospace;font-size:12px;">${u}</span></p>
+      <p style="color:#374151;font-size:14px;line-height:1.6;margin:24px 0 0;background-color:#FEF2F2;border:1px solid #FECACA;border-radius:10px;padding:14px 16px;"><strong>Didn&rsquo;t request this?</strong> You can safely ignore this email &mdash; your password will stay the same.</p>`)
+}
+
+function buildOAuthOnlyResetEmail({ userName, provider, signInUrl }) {
+  const n = escapeHtml(userName), p = escapeHtml(provider), u = escapeHtml(signInUrl)
+  return wrapEmailShell(`
+      <div style="margin-bottom:20px;"><span style="background-color:#FEF3C7;border-radius:8px;padding:8px 16px;color:#92400E;font-size:13px;font-weight:600;display:inline-block;">No password to reset</span></div>
+      <h2 style="color:#202224;font-size:20px;font-weight:600;margin:0 0 16px;">Hi ${n},</h2>
+      <p style="color:#374151;font-size:15px;line-height:1.6;margin:0 0 24px;">We received a password reset request for your innoZverse account, but your account uses <strong>${p}</strong> to sign in &mdash; there&rsquo;s no password on file to reset.</p>
+      <div style="text-align:center;margin:32px 0;"><a href="${u}" style="display:inline-block;background-color:#4379EE;color:white;text-decoration:none;padding:12px 32px;border-radius:12px;font-weight:600;font-size:15px;">Sign in with ${p}</a></div>
+      <p style="color:#374151;font-size:14px;line-height:1.6;margin:24px 0 0;background-color:#FEF2F2;border:1px solid #FECACA;border-radius:10px;padding:14px 16px;"><strong>Didn&rsquo;t request this?</strong> You can safely ignore this email. No changes have been made to your account.</p>`)
+}
+
+function prettyProvider(p) {
+  if (p === 'GOOGLE') return 'Google'
+  if (p === 'GITHUB') return 'GitHub'
+  return String(p || 'OAuth')
+}
+
 const app = new Hono();
 
 // ============================================================
@@ -310,6 +409,162 @@ app.post('/api/v1/auth/login', async (c) => {
   } catch (error) {
     console.error('Login error:', error);
     return c.json({ error: 'Login failed', message: error.message }, 500);
+  }
+});
+
+// POST /api/v1/auth/forgot-password - Send a password reset link.
+// Always returns the same generic response to prevent email enumeration.
+app.post('/api/v1/auth/forgot-password', async (c) => {
+  if (!prisma) {
+    return c.json({ error: 'Database not available' }, 500);
+  }
+
+  const genericResponse = c.json({
+    ok: true,
+    message: 'If an account exists for that email, a reset link has been sent.',
+  })
+
+  try {
+    const body = await c.req.json().catch(() => ({}))
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
+    if (!email || !email.includes('@')) {
+      // Don't reveal anything; still return the generic response.
+      return genericResponse
+    }
+
+    const ip =
+      c.req.header('cf-connecting-ip') ||
+      (c.req.header('x-forwarded-for') || '').split(',')[0].trim() ||
+      c.req.header('x-real-ip') ||
+      null
+
+    const user = await prisma.user.findUnique({ where: { email } })
+    if (!user || user.deletedAt) return genericResponse
+
+    const webUrl =
+      process.env.NEXT_PUBLIC_WEB_URL || 'https://www.innozverse.com'
+
+    // OAuth-only account: send the alternate email pointing to OAuth sign-in.
+    if (!user.passwordHash && user.oauthProvider) {
+      const userName =
+        [user.fname, user.lname].filter(Boolean).join(' ') || 'there'
+      await sendMailgunEmail({
+        to: user.email,
+        subject: `Your innoZverse account uses ${prettyProvider(user.oauthProvider)} sign-in`,
+        html: buildOAuthOnlyResetEmail({
+          userName,
+          provider: prettyProvider(user.oauthProvider),
+          signInUrl: `${webUrl}/auth/login`,
+        }),
+      })
+      return genericResponse
+    }
+
+    // Has a password: throttle, then send the reset link.
+    if (user.passwordHash) {
+      const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000)
+      const recentCount = await prisma.passwordResetToken.count({
+        where: { userId: user.id, createdAt: { gte: oneHourAgo } },
+      })
+      if (recentCount >= PASSWORD_RESET_MAX_PER_HOUR) {
+        // Silently rate-limit. The user already has unused links in their inbox.
+        return genericResponse
+      }
+
+      const { raw, hash } = generateResetTokenPair()
+      const expiresAt = new Date(
+        Date.now() + PASSWORD_RESET_TTL_MIN * 60 * 1000
+      )
+      await prisma.passwordResetToken.create({
+        data: {
+          userId: user.id,
+          tokenHash: hash,
+          expiresAt,
+          ipAddress: ip,
+        },
+      })
+
+      const userName =
+        [user.fname, user.lname].filter(Boolean).join(' ') || 'there'
+      const resetUrl = `${webUrl}/auth/reset-password?token=${encodeURIComponent(raw)}`
+
+      await sendMailgunEmail({
+        to: user.email,
+        subject: 'Reset your innoZverse password',
+        html: buildPasswordResetEmail({
+          userName,
+          resetUrl,
+          expiresInMinutes: PASSWORD_RESET_TTL_MIN,
+        }),
+      })
+    }
+
+    return genericResponse
+  } catch (error) {
+    console.error('Forgot password error:', error)
+    // Even on internal error, return the generic response — don't leak details.
+    return genericResponse
+  }
+});
+
+// POST /api/v1/auth/reset-password - Consume a reset token, set new password.
+app.post('/api/v1/auth/reset-password', async (c) => {
+  if (!prisma) {
+    return c.json({ error: 'Database not available' }, 500);
+  }
+
+  try {
+    const bcrypt = require('bcryptjs');
+    const body = await c.req.json().catch(() => ({}))
+    const rawToken = typeof body.token === 'string' ? body.token : ''
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : ''
+
+    if (!rawToken) {
+      return c.json({ error: 'Missing reset token.' }, 400)
+    }
+    if (newPassword.length < 8) {
+      return c.json({ error: 'Password must be at least 8 characters.' }, 400)
+    }
+
+    const tokenHash = hashResetToken(rawToken)
+    const record = await prisma.passwordResetToken.findUnique({
+      where: { tokenHash },
+      include: { user: true },
+    })
+
+    const now = new Date()
+    if (
+      !record ||
+      record.usedAt ||
+      record.expiresAt < now ||
+      !record.user ||
+      record.user.deletedAt
+    ) {
+      return c.json(
+        { error: 'This reset link is invalid or has expired. Please request a new one.' },
+        400
+      )
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 10)
+
+    // Atomically update the user, mark this token used, and invalidate any
+    // other unused reset tokens for this user (kills in-flight links).
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: record.userId },
+        data: { passwordHash },
+      }),
+      prisma.passwordResetToken.updateMany({
+        where: { userId: record.userId, usedAt: null },
+        data: { usedAt: now },
+      }),
+    ])
+
+    return c.json({ ok: true, message: 'Password reset successfully.' })
+  } catch (error) {
+    console.error('Reset password error:', error)
+    return c.json({ error: 'Failed to reset password.' }, 500)
   }
 });
 

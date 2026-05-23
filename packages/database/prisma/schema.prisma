@@ -63,9 +63,25 @@ model User {
   subscription          UserSubscription?
   virtualMachines       VirtualMachine[]
   serviceSubscriptions  ServiceSubscription[]
+  passwordResetTokens   PasswordResetToken[]
 
   @@unique([oauthProvider, oauthId])
   @@map("users")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  ipAddress String?   @map("ip_address")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("password_reset_tokens")
 }
 
 model StudentVerification {
