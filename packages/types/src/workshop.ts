@@ -55,7 +55,16 @@ export const UpdateWorkshopRequestSchema = z.object({
 });
 export type UpdateWorkshopRequest = z.infer<typeof UpdateWorkshopRequestSchema>;
 
+export const WorkshopAttendeeInputSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  age: z.number().int().min(3).max(18).optional(),
+  grade: z.string().trim().max(50).optional(),
+});
+export type WorkshopAttendeeInput = z.infer<typeof WorkshopAttendeeInputSchema>;
+
 export const WorkshopRegistrationRequestSchema = z.object({
-  seats: z.number().int().min(1).default(1),
+  attendees: z.array(WorkshopAttendeeInputSchema).min(1).max(50),
+  mediaConsentGranted: z.boolean().default(true),
+  agreedAt: z.string().datetime().optional(),
 });
 export type WorkshopRegistrationRequest = z.infer<typeof WorkshopRegistrationRequestSchema>;

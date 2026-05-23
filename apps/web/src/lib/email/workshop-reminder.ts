@@ -8,6 +8,7 @@ export interface WorkshopReminderData {
   registrationCount: number
   capacity: number
   seats: number
+  attendees: Array<{ name: string; age: number | null; grade: string | null }>
   products: Array<{ name: string; quantity: number }>
   workshopUrl: string
 }
@@ -22,6 +23,31 @@ export function buildWorkshopReminderEmail(data: WorkshopReminderData): string {
     data.capacity > 0
       ? `${data.registrationCount}/${data.capacity} seats filled`
       : `${data.registrationCount} registered`
+
+  const attendeesHtml =
+    data.attendees.length > 0
+      ? `
+      <div style="margin-bottom:24px;">
+        <h3 style="color:#202224;font-size:16px;font-weight:600;margin:0 0 12px;">
+          Registered ${data.attendees.length === 1 ? 'Attendee' : 'Attendees'}
+        </h3>
+        <div style="background-color:#EEF2FF;border:1px solid #C7D2FE;border-radius:12px;padding:16px;">
+          ${data.attendees
+            .map((a) => {
+              const meta = [a.age ? `age ${a.age}` : null, a.grade]
+                .filter(Boolean)
+                .join(' · ')
+              return `
+          <div style="padding:6px 0;">
+            <span style="color:#4379EE;margin-right:8px;">&#128104;&#8205;&#127979;</span>
+            <span style="color:#1E3A8A;font-size:14px;font-weight:600;">${escapeHtml(a.name)}</span>
+            ${meta ? `<span style="color:#6366F1;font-size:12px;margin-left:8px;">${escapeHtml(meta)}</span>` : ''}
+          </div>`
+            })
+            .join('')}
+        </div>
+      </div>`
+      : ''
 
   const productsHtml =
     data.products.length > 0
@@ -86,6 +112,8 @@ export function buildWorkshopReminderEmail(data: WorkshopReminderData): string {
           </tr>
         </table>
       </div>
+
+      ${attendeesHtml}
 
       ${productsHtml}
 

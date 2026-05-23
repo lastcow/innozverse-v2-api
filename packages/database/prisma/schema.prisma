@@ -257,12 +257,27 @@ model WorkshopRegistration {
   agreementUserAgent    String?   @map("agreement_user_agent")
   mediaConsentGranted   Boolean   @default(true) @map("media_consent_granted")
 
-  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  workshop Workshop @relation(fields: [workshopId], references: [id], onDelete: Cascade)
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workshop  Workshop           @relation(fields: [workshopId], references: [id], onDelete: Cascade)
+  attendees WorkshopAttendee[]
 
   @@unique([userId, workshopId])
   @@index([workshopId])
   @@map("workshop_registrations")
+}
+
+model WorkshopAttendee {
+  id             String   @id @default(uuid())
+  registrationId String   @map("registration_id")
+  name           String
+  age            Int?
+  grade          String?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  registration WorkshopRegistration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+
+  @@index([registrationId])
+  @@map("workshop_attendees")
 }
 
 model WorkshopProduct {
