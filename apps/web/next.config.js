@@ -6,6 +6,16 @@ const nextConfig = {
   transpilePackages: ['@repo/api-client', '@repo/types'],
   experimental: {
     outputFileTracingRoot: path.join(__dirname, '../../'),
+    // pdfkit ships .afm font files that fs.readFile()'s at runtime — keep it
+    // external so webpack doesn't rewrite the paths, and force-include the
+    // font data in the serverless bundle for the PDF route handler.
+    serverComponentsExternalPackages: ['pdfkit'],
+    outputFileTracingIncludes: {
+      '/api/admin/workshops/[id]/pdf': [
+        './node_modules/pdfkit/js/data/**/*',
+        '../../node_modules/pdfkit/js/data/**/*',
+      ],
+    },
   },
   webpack: (config) => {
     // next-auth v5 uses flat file exports (react.js) not directory (react/index.js)
