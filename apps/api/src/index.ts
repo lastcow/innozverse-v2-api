@@ -11,6 +11,7 @@ import storageRoutes from './routes/storage';
 import vmTemplateRoutes from './routes/vm-templates';
 import ipPoolRoutes from './routes/ip-pool';
 import uploadRoutes from './routes/upload';
+import authRoutes from './routes/auth';
 
 const app = new Hono();
 
@@ -33,6 +34,7 @@ app.get('/health', (c) => {
 app.get('/api/v1', (c) => {
   return c.json({ message: 'Innozverse API v1' });
 });
+app.route('/', authRoutes);
 app.route('/', vmRoutes);
 app.route('/', subscriptionRoutes);
 app.route('/', serviceRoutes);
