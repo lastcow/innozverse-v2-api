@@ -12,12 +12,33 @@ app.post('/api/v1/workshops/:id/register', authMiddleware, async (c) => {
   const workshopId = c.req.param('id')
 
   const body = await c.req.json<{
-    seats?: number
+    attendees?: Array<{ name?: string; age?: number; grade?: string }>
     mediaConsentGranted?: boolean
     agreedAt?: string   // client-side ISO timestamp (supporting evidence only)
   }>().catch(() => ({}))
 
-  const seats = Math.max(1, Math.min(Number(body.seats) || 1, 50))
+  const rawAttendees = Array.isArray(body.attendees) ? body.attendees : []
+  const attendees = rawAttendees
+    .map((a) => ({
+      name: typeof a?.name === 'string' ? a.name.trim() : '',
+      age: typeof a?.age === 'number' && Number.isInteger(a.age) ? a.age : null,
+      grade: typeof a?.grade === 'string' ? a.grade.trim() : null,
+    }))
+    .filter((a) => a.name.length > 0)
+    .map((a) => ({
+      name: a.name.slice(0, 100),
+      age: a.age !== null && a.age >= 3 && a.age <= 18 ? a.age : null,
+      grade: a.grade ? a.grade.slice(0, 50) : null,
+    }))
+
+  if (attendees.length === 0) {
+    return c.json({ error: 'At least one attendee name is required.' }, 400)
+  }
+  if (attendees.length > 50) {
+    return c.json({ error: 'Maximum 50 attendees per registration.' }, 400)
+  }
+
+  const seats = attendees.length
   const mediaConsentGranted = body.mediaConsentGranted !== false  // default true
 
   // Extract IP (Cloudflare → Vercel → fallback)
@@ -60,7 +81,7 @@ app.post('/api/v1/workshops/:id/register', authMiddleware, async (c) => {
     }
   }
 
-  // Create registration with full consent record
+  // Create registration + attendees atomically
   const registration = await db.workshopRegistration.create({
     data: {
       userId,
@@ -71,13 +92,16 @@ app.post('/api/v1/workshops/:id/register', authMiddleware, async (c) => {
       agreementIp: ip,
       agreementUserAgent: userAgent,
       mediaConsentGranted,
+      attendees: { create: attendees },
     },
+    include: { attendees: true },
   })
 
   return c.json({
     success: true,
     registrationId: registration.id,
     seats: registration.seats,
+    attendees: registration.attendees,
     agreementVersion: AGREEMENT_VERSION,
     agreementAcceptedAt: agreementAcceptedAt.toISOString(),
     mediaConsentGranted,
@@ -119,6 +143,10 @@ app.get('/api/v1/workshops/my', authMiddleware, async (c) => {
           location: true,
           isPublished: true,
         },
+      },
+      attendees: {
+        select: { id: true, name: true, age: true, grade: true },
+        orderBy: { createdAt: 'asc' },
       },
     },
     orderBy: { createdAt: 'desc' },

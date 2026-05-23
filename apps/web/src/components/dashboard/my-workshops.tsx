@@ -11,6 +11,13 @@ import { AgreementViewDialog } from '@/components/workshops/agreement-view-dialo
 
 const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'
 
+interface WorkshopAttendee {
+  id: string
+  name: string
+  age: number | null
+  grade: string | null
+}
+
 interface WorkshopRegistration {
   registrationId: string
   workshopId: string
@@ -22,6 +29,7 @@ interface WorkshopRegistration {
   capacity: number
   registered: number
   seats: number
+  attendees?: WorkshopAttendee[]
   registeredAt: string
   agreementAcceptedAt: string | null
   agreementVersion: string | null
@@ -161,10 +169,24 @@ export function MyWorkshops({ workshops }: MyWorkshopsProps) {
                           {seatsText}
                         </p>
                       )}
-                      {w.seats > 1 && (
-                        <span className="text-xs font-medium text-[#4379EE] bg-blue-50 px-2 py-0.5 rounded-full">
-                          {w.seats} seats booked
-                        </span>
+                      {w.attendees && w.attendees.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {w.attendees.map((a) => (
+                            <span
+                              key={a.id}
+                              className="text-xs font-medium text-[#4379EE] bg-blue-50 px-2 py-0.5 rounded-full"
+                              title={[a.age ? `age ${a.age}` : null, a.grade].filter(Boolean).join(' · ')}
+                            >
+                              {a.name}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        w.seats > 1 && (
+                          <span className="text-xs font-medium text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">
+                            {w.seats} seats booked
+                          </span>
+                        )
                       )}
                     </div>
                       <p className="text-gray-500 text-sm line-clamp-2">

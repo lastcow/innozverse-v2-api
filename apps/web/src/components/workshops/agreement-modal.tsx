@@ -6,11 +6,12 @@ import { Button } from '@/components/ui/button'
 import { AgreementBody, AGREEMENT_VERSION } from './agreement-content'
 
 interface AgreementModalProps {
+  attendees: string[]
   onAccept: (mediaConsent: boolean) => void
   onCancel: () => void
 }
 
-export function AgreementModal({ onAccept, onCancel }: AgreementModalProps) {
+export function AgreementModal({ attendees, onAccept, onCancel }: AgreementModalProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const [hasScrolled, setHasScrolled] = useState(false)
   const [checked, setChecked] = useState(false)
@@ -61,6 +62,26 @@ export function AgreementModal({ onAccept, onCancel }: AgreementModalProps) {
 
         {/* Scrollable agreement body */}
         <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-6 py-4">
+          {/* Attendees this consent applies to */}
+          {attendees.length > 0 && (
+            <div className="mb-4 rounded-xl border-2 border-blue-200 bg-blue-50 px-4 py-3">
+              <p className="font-semibold text-xs uppercase tracking-wide text-blue-800 mb-1.5">
+                👧 You are registering on behalf of
+              </p>
+              <ul className="space-y-0.5">
+                {attendees.map((name, i) => (
+                  <li key={i} className="text-sm text-slate-800 flex items-baseline gap-2">
+                    <span className="text-blue-500 font-mono text-xs">{i + 1}.</span>
+                    <span className="font-medium">{name}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-[10px] text-blue-700 mt-2">
+                Your consent below applies to each child listed. {attendees.length === 1 ? '1 seat' : `${attendees.length} seats`} will be reserved.
+              </p>
+            </div>
+          )}
+
           {/* Photo/video toggle inside the scroll area (replaces static media section) */}
           <AgreementBody mediaConsent={mediaConsent} readOnly={false} />
 

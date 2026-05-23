@@ -38,6 +38,10 @@ export async function GET(request: Request) {
               lname: true,
             },
           },
+          attendees: {
+            select: { name: true, age: true, grade: true },
+            orderBy: { createdAt: 'asc' },
+          },
         },
       },
       products: {
@@ -101,6 +105,11 @@ export async function GET(request: Request) {
         registrationCount: workshop.registrations.reduce((sum, r) => sum + r.seats, 0),
         capacity: workshop.capacity,
         seats: registration.seats,
+        attendees: registration.attendees.map((a) => ({
+          name: a.name,
+          age: a.age,
+          grade: a.grade,
+        })),
         products,
         workshopUrl: `${webUrl}/workshops/${workshop.id}`,
       }

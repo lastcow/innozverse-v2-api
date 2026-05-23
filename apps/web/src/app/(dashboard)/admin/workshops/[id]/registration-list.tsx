@@ -8,11 +8,19 @@ import { AgreementViewDialog } from '@/components/workshops/agreement-view-dialo
 
 const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'
 
+interface Attendee {
+  id: string
+  name: string
+  age: number | null
+  grade: string | null
+}
+
 interface Registration {
   id: string
   seats: number
   createdAt: string
   user: { email: string; fname: string | null; lname: string | null }
+  attendees?: Attendee[]
   // Consent fields
   agreementAcceptedAt: string | null
   agreementVersion: string | null
@@ -252,6 +260,30 @@ export function RegistrationList({ registrations: initial, workshopCapacity }: R
                     )}
                   </button>
                 </div>
+
+                {/* Attendee names (one per seat) */}
+                {reg.attendees && reg.attendees.length > 0 ? (
+                  <div className="ml-14 mt-2 flex flex-wrap gap-1.5">
+                    {reg.attendees.map((a) => {
+                      const meta = [a.age ? `age ${a.age}` : null, a.grade].filter(Boolean).join(' · ')
+                      return (
+                        <span
+                          key={a.id}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 border border-blue-100 px-2.5 py-0.5 text-xs"
+                        >
+                          <span className="font-medium text-[#202224]">{a.name}</span>
+                          {meta && <span className="text-blue-400">{meta}</span>}
+                        </span>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <div className="ml-14 mt-2">
+                    <span className="text-[10px] text-amber-600 bg-amber-50 border border-amber-200 rounded-full px-2 py-0.5">
+                      Legacy registration — no attendee names on file
+                    </span>
+                  </div>
+                )}
 
                 {/* Expanded consent details */}
                 {isExpanded && (
