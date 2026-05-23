@@ -38,6 +38,7 @@
     "next-auth": "^5.0.0-beta.30",
     "next-cloudinary": "^6.17.5",
     "next-themes": "^0.4.6",
+    "pdfkit": "^0.18.0",
     "react": "^18.3.1",
     "react-day-picker": "^9.13.2",
     "react-dom": "^18.3.1",
@@ -54,6 +55,7 @@
   "devDependencies": {
     "@repo/config": "*",
     "@types/node": "^20.12.12",
+    "@types/pdfkit": "^0.17.6",
     "@types/react": "^18.3.2",
     "@types/react-dom": "^18.3.0",
     "@types/three": "^0.182.0",

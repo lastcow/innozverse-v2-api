@@ -2,7 +2,7 @@ import { auth } from '@/auth'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
-import { ArrowLeft, CalendarDays, Users } from 'lucide-react'
+import { ArrowLeft, CalendarDays, Users, Download } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { RegistrationList } from './registration-list'
 
@@ -47,13 +47,23 @@ export default async function AdminWorkshopDetailPage({
 
   return (
     <div className="space-y-6">
-      <Link
-        href="/admin/workshops"
-        className="inline-flex items-center gap-2 text-[#4379EE] hover:text-[#3568d4] font-medium"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        Back to Workshops
-      </Link>
+      <div className="flex items-center justify-between gap-4">
+        <Link
+          href="/admin/workshops"
+          className="inline-flex items-center gap-2 text-[#4379EE] hover:text-[#3568d4] font-medium"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back to Workshops
+        </Link>
+        <a
+          href={`/api/admin/workshops/${workshop.id}/pdf`}
+          className="inline-flex items-center gap-2 rounded-xl bg-green-600 hover:bg-green-700 text-white font-medium px-4 py-2 text-sm transition-colors"
+          title="Download registrations PDF"
+        >
+          <Download className="w-4 h-4" />
+          Download PDF
+        </a>
+      </div>
 
       {/* Workshop Header */}
       <div className="bg-white rounded-2xl shadow-sm p-6">

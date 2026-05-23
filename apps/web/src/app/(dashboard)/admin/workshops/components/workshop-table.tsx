@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { Pencil, Trash2, Eye } from 'lucide-react'
+import { Pencil, Trash2, Eye, Download } from 'lucide-react'
 import Image from 'next/image'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -171,9 +171,17 @@ export function WorkshopTable({
                     <Link
                       href={`/admin/workshops/${workshop.id}`}
                       className="w-8 h-8 rounded-lg bg-gray-50 text-gray-500 hover:bg-gray-100 flex items-center justify-center transition-colors"
+                      title="View"
                     >
                       <Eye className="w-4 h-4" />
                     </Link>
+                    <a
+                      href={`/api/admin/workshops/${workshop.id}/pdf`}
+                      className="w-8 h-8 rounded-lg bg-green-50 text-green-600 hover:bg-green-100 flex items-center justify-center transition-colors"
+                      title="Download PDF report"
+                    >
+                      <Download className="w-4 h-4" />
+                    </a>
                     <button
                       onClick={() => onEdit(workshop)}
                       className="w-8 h-8 rounded-lg bg-blue-50 text-[#4379EE] hover:bg-blue-100 flex items-center justify-center transition-colors"
