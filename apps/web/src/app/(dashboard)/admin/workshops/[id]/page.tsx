@@ -5,6 +5,8 @@ import Image from 'next/image'
 import { ArrowLeft, CalendarDays, Users, Download } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { RegistrationList } from './registration-list'
+import { ComposeEmailButton } from './compose-email-dialog'
+import { getInvitationDefaults } from '@/lib/email/workshop-email-defaults'
 
 const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'
 
@@ -44,6 +46,32 @@ export default async function AdminWorkshopDetailPage({
   const images = Array.isArray(workshop.imageUrls) ? (workshop.imageUrls as string[]) : []
   const status = getStatus(workshop)
   const totalSeats = workshop.registrations.reduce((sum: number, r: { seats?: number }) => sum + (r.seats ?? 1), 0)
+  const hasEnded = new Date() > new Date(workshop.endDate)
+
+  const emailDefaults = getInvitationDefaults({
+    id: workshop.id,
+    title: workshop.title,
+    startDate: new Date(workshop.startDate),
+    endDate: new Date(workshop.endDate),
+    imageUrls: workshop.imageUrls,
+  })
+  const emailRecipients = Array.from(
+    new Map(
+      (
+        workshop.registrations as Array<{
+          user: { email: string; fname: string | null; lname: string | null }
+        }>
+      )
+        .filter((r) => r.user?.email)
+        .map((r) => [
+          r.user.email.toLowerCase(),
+          {
+            email: r.user.email,
+            name: [r.user.fname, r.user.lname].filter(Boolean).join(' '),
+          },
+        ])
+    ).values()
+  )
 
   return (
     <div className="space-y-6">
@@ -55,14 +83,25 @@ export default async function AdminWorkshopDetailPage({
           <ArrowLeft className="w-4 h-4" />
           Back to Workshops
         </Link>
-        <a
-          href={`/api/admin/workshops/${workshop.id}/pdf`}
-          className="inline-flex items-center gap-2 rounded-xl bg-green-600 hover:bg-green-700 text-white font-medium px-4 py-2 text-sm transition-colors"
-          title="Download registrations PDF"
-        >
-          <Download className="w-4 h-4" />
-          Download PDF
-        </a>
+        <div className="flex items-center gap-3">
+          {!hasEnded && (
+            <ComposeEmailButton
+              workshopId={workshop.id}
+              defaultSubject={emailDefaults.subject}
+              defaultBody={emailDefaults.body}
+              heroImageUrl={emailDefaults.heroImageUrl}
+              recipients={emailRecipients}
+            />
+          )}
+          <a
+            href={`/api/admin/workshops/${workshop.id}/pdf`}
+            className="inline-flex items-center gap-2 rounded-xl bg-green-600 hover:bg-green-700 text-white font-medium px-4 py-2 text-sm transition-colors"
+            title="Download registrations PDF"
+          >
+            <Download className="w-4 h-4" />
+            Download PDF
+          </a>
+        </div>
       </div>
 
       {/* Workshop Header */}
