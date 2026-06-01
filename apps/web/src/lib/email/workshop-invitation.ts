@@ -1,6 +1,7 @@
 // Workshop email — admin composes (and can edit) a freeform message in the
 // "Send Email" dialog, which is rendered into a branded HTML shell and sent
-// individually to selected registered families.
+// individually to the selected innoZverse accounts (system-wide, not limited
+// to workshop registrants).
 //
 // Two pure functions, usable on BOTH server and client (no server-only imports):
 //   - buildDefaultInvitationBody(): the default editable plain-text message,
@@ -107,7 +108,7 @@ export function renderWorkshopEmailHtml({ bodyText, heroImageUrl }: RenderEmailP
 
       <hr style="border:none;border-top:1px solid #e2e8f0;margin:28px 0 16px;" />
       <p style="color:#94a3b8;font-size:12px;text-align:center;margin:0;">
-        You&rsquo;re receiving this email because you registered for this workshop at innoZverse.
+        You&rsquo;re receiving this email because you have an innoZverse account.
       </p>
     </div>
   </div>

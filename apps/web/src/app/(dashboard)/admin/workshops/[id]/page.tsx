@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { RegistrationList } from './registration-list'
 import { ComposeEmailButton } from './compose-email-dialog'
 import { getInvitationDefaults } from '@/lib/email/workshop-email-defaults'
+import { listEmailRecipients } from '@/lib/email/recipient-users'
 
 const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'
 
@@ -55,23 +56,9 @@ export default async function AdminWorkshopDetailPage({
     endDate: new Date(workshop.endDate),
     imageUrls: workshop.imageUrls,
   })
-  const emailRecipients = Array.from(
-    new Map(
-      (
-        workshop.registrations as Array<{
-          user: { email: string; fname: string | null; lname: string | null }
-        }>
-      )
-        .filter((r) => r.user?.email)
-        .map((r) => [
-          r.user.email.toLowerCase(),
-          {
-            email: r.user.email,
-            name: [r.user.fname, r.user.lname].filter(Boolean).join(' '),
-          },
-        ])
-    ).values()
-  )
+  // Invitations go to every eligible account in the system, not just the
+  // people already registered for this workshop.
+  const emailRecipients = await listEmailRecipients()
 
   return (
     <div className="space-y-6">
