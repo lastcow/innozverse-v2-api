@@ -27,18 +27,19 @@ export async function sendEmail(
     const mailgun = new Mailgun(FormData)
     const mg = mailgun.client({ username: 'api', key: apiKey })
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const message: Record<string, any> = {
+    const message = {
       from: `innoZverse <noreply@${domain}>`,
       to: Array.isArray(params.to) ? params.to : [params.to],
       subject: params.subject,
       html: params.html,
-    }
-    if (params.attachments?.length) {
-      message.attachment = params.attachments.map((a) => ({
-        data: a.data,
-        filename: a.filename,
-      }))
+      ...(params.attachments?.length
+        ? {
+            attachment: params.attachments.map((a) => ({
+              data: a.data,
+              filename: a.filename,
+            })),
+          }
+        : {}),
     }
 
     await mg.messages.create(domain, message)
