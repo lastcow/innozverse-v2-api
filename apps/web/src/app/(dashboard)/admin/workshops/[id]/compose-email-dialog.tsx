@@ -203,7 +203,7 @@ export function ComposeEmailButton({
         className="inline-flex items-center gap-2 rounded-xl bg-[#4379EE] hover:bg-[#3568d4] text-white font-medium px-4 py-2 text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <Mail className="w-4 h-4" />
-        Send Email
+        Send Invitation Email
       </button>
 
       <Dialog open={open} onOpenChange={handleOpenChange}>
