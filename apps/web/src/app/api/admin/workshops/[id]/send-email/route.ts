@@ -3,9 +3,12 @@ import { auth } from '@/auth'
 import { prisma } from '@repo/database'
 import { sendEmail, type EmailAttachment } from '@/lib/email/send'
 import { renderWorkshopEmailHtml } from '@/lib/email/workshop-invitation'
+import { getRecipientEmailSet } from '@/lib/email/recipient-users'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
+// Bulk sends can take a while; give the function room (matches the API app).
+export const maxDuration = 300
 
 const MAX_ATTACHMENTS = 5
 const MAX_TOTAL_BYTES = 10 * 1024 * 1024 // 10 MB across all attachments
@@ -28,12 +31,6 @@ export async function POST(
 
   const workshop = await prisma.workshop.findUnique({
     where: { id: params.id },
-    include: {
-      registrations: {
-        orderBy: { createdAt: 'asc' },
-        include: { user: { select: { email: true } } },
-      },
-    },
   })
 
   if (!workshop) {
@@ -82,13 +79,11 @@ export async function POST(
     return NextResponse.json({ error: 'Message body is too long.' }, { status: 400 })
   }
 
-  // The set of emails actually registered for this workshop. Selected recipients
-  // must be a subset — an admin can only narrow, never email arbitrary addresses.
-  const registeredEmails = new Set(
-    workshop.registrations
-      .map((r) => r.user.email?.trim().toLowerCase())
-      .filter((e): e is string => !!e)
-  )
+  // Valid recipients are all eligible accounts in the system (this is a
+  // system-wide invitation, not limited to workshop registrants). Selected
+  // recipients must be a subset — an admin can only narrow, never email
+  // arbitrary addresses.
+  const validEmails = await getRecipientEmailSet()
 
   let requested: unknown
   try {
@@ -104,13 +99,13 @@ export async function POST(
     new Set(
       requested
         .map((e) => (typeof e === 'string' ? e.trim().toLowerCase() : ''))
-        .filter((e) => registeredEmails.has(e))
+        .filter((e) => validEmails.has(e))
     )
   )
 
   if (recipients.length === 0) {
     return NextResponse.json(
-      { error: 'No valid recipients selected. Recipients must be registered for this workshop.' },
+      { error: 'No valid recipients selected. Recipients must be active innoZverse accounts.' },
       { status: 400 }
     )
   }
@@ -138,21 +133,30 @@ export async function POST(
   const images = Array.isArray(workshop.imageUrls) ? (workshop.imageUrls as string[]) : []
   const html = renderWorkshopEmailHtml({ bodyText: body, heroImageUrl: images[0] ?? null })
 
-  // Send individually so each family gets their own message (no shared To/BCC
-  // leaks recipients), mirroring the reminder cron.
+  // Send individually (each recipient gets their own message — no shared To/BCC
+  // leak) but with bounded concurrency so large sends don't run strictly serial
+  // and risk the function timeout.
+  const CONCURRENCY = 5
   let sent = 0
   const failures: { email: string; error: string }[] = []
 
-  for (const email of recipients) {
-    const result = await sendEmail({ to: email, subject, html, attachments })
-    if (result.success) {
-      sent++
-    } else {
-      failures.push({ email, error: result.error || 'Unknown error' })
-      console.error(
-        `Failed to send workshop email to ${email} for workshop ${workshop.id}:`,
-        result.error
+  for (let start = 0; start < recipients.length; start += CONCURRENCY) {
+    const batch = recipients.slice(start, start + CONCURRENCY)
+    const results = await Promise.all(
+      batch.map((email) =>
+        sendEmail({ to: email, subject, html, attachments }).then((r) => ({ email, r }))
       )
+    )
+    for (const { email, r } of results) {
+      if (r.success) {
+        sent++
+      } else {
+        failures.push({ email, error: r.error || 'Unknown error' })
+        console.error(
+          `Failed to send workshop email to ${email} for workshop ${workshop.id}:`,
+          r.error
+        )
+      }
     }
   }
 

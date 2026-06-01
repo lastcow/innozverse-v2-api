@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Mail, Loader2, Paperclip, X, Users } from 'lucide-react'
+import { Mail, Loader2, Paperclip, X, Users, Search, FileText, AlertTriangle } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   Dialog,
@@ -30,6 +30,9 @@ interface ComposeEmailButtonProps {
 
 const MAX_FILES = 5
 const MAX_TOTAL_BYTES = 10 * 1024 * 1024
+const MAX_SUBJECT = 200
+const MAX_BODY = 20000
+const LARGE_SEND = 50
 
 function fmtBytes(n: number): string {
   if (n < 1024) return `${n} B`
@@ -51,9 +54,16 @@ export function ComposeEmailButton({
   const [selected, setSelected] = useState<Set<string>>(
     () => new Set(recipients.map((r) => r.email))
   )
+  const [query, setQuery] = useState('')
   const [files, setFiles] = useState<File[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  // Any change to the recipient set invalidates a pending large-send confirm.
+  useEffect(() => {
+    setConfirming(false)
+  }, [selected])
 
   const hasRecipients = recipients.length > 0
 
@@ -68,13 +78,23 @@ export function ComposeEmailButton({
     [previewBody, heroImageUrl]
   )
 
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return recipients
+    return recipients.filter(
+      (r) => r.email.toLowerCase().includes(q) || r.name.toLowerCase().includes(q)
+    )
+  }, [query, recipients])
+
   function resetToDefaults() {
     setSubject(defaultSubject)
     setBody(defaultBody)
     setPreviewBody(defaultBody)
     setSelected(new Set(recipients.map((r) => r.email)))
+    setQuery('')
     setFiles([])
     setError(null)
+    setConfirming(false)
   }
 
   function handleOpenChange(next: boolean) {
@@ -93,8 +113,14 @@ export function ComposeEmailButton({
   }
 
   const allSelected = selected.size === recipients.length && recipients.length > 0
-  function toggleAll() {
-    setSelected(allSelected ? new Set() : new Set(recipients.map((r) => r.email)))
+  function selectAll() {
+    setSelected(new Set(recipients.map((r) => r.email)))
+  }
+  function clearAll() {
+    setSelected(new Set())
+  }
+  function selectFiltered() {
+    setSelected((prev) => new Set([...prev, ...filtered.map((r) => r.email)]))
   }
 
   function addFiles(incoming: File[]) {
@@ -108,8 +134,7 @@ export function ComposeEmailButton({
       setError(`You can attach at most ${MAX_FILES} files.`)
       return
     }
-    const total = combined.reduce((s, f) => s + f.size, 0)
-    if (total > MAX_TOTAL_BYTES) {
+    if (combined.reduce((s, f) => s + f.size, 0) > MAX_TOTAL_BYTES) {
       setError('Attachments exceed the 10 MB total limit.')
       return
     }
@@ -121,8 +146,19 @@ export function ComposeEmailButton({
     setError(null)
   }
 
-  const canSend =
-    !sending && !!subject.trim() && !!body.trim() && selected.size > 0
+  const canSend = !sending && !!subject.trim() && !!body.trim() && selected.size > 0
+  const totalBytes = files.reduce((s, f) => s + f.size, 0)
+  const needsConfirm = selected.size > LARGE_SEND
+
+  function onSendClick() {
+    if (!canSend) return
+    // Require an explicit second click before blasting a large audience.
+    if (needsConfirm && !confirming) {
+      setConfirming(true)
+      return
+    }
+    handleSend()
+  }
 
   async function handleSend() {
     if (!canSend) return
@@ -144,7 +180,7 @@ export function ComposeEmailButton({
       if (res.ok) {
         const failedNote = data.failed > 0 ? ` (${data.failed} failed)` : ''
         toast.success(
-          `Email sent to ${data.sent} ${data.sent === 1 ? 'family' : 'families'}${failedNote}`
+          `Email sent to ${data.sent} ${data.sent === 1 ? 'recipient' : 'recipients'}${failedNote}`
         )
         setOpen(false)
       } else {
@@ -157,15 +193,13 @@ export function ComposeEmailButton({
     }
   }
 
-  const totalBytes = files.reduce((s, f) => s + f.size, 0)
-
   return (
     <>
       <button
         type="button"
         onClick={() => handleOpenChange(true)}
         disabled={!hasRecipients}
-        title={hasRecipients ? 'Compose and send an email to registered families' : 'No registrations to email yet'}
+        title={hasRecipients ? 'Compose and send an invitation email' : 'No accounts to email'}
         className="inline-flex items-center gap-2 rounded-xl bg-[#4379EE] hover:bg-[#3568d4] text-white font-medium px-4 py-2 text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <Mail className="w-4 h-4" />
@@ -173,75 +207,132 @@ export function ComposeEmailButton({
       </button>
 
       <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogContent className="max-w-5xl w-[95vw] p-0 gap-0 flex flex-col max-h-[90vh] rounded-2xl overflow-hidden">
-          <DialogHeader className="px-6 pt-6 pb-4 border-b border-gray-100 text-left">
-            <DialogTitle className="text-xl font-bold text-[#202224]">Send workshop email</DialogTitle>
-            <DialogDescription>
-              Preview and edit the message, choose who receives it, and attach files. Each
-              recipient gets their own email.
-            </DialogDescription>
+        <DialogContent className="max-w-5xl w-[96vw] p-0 gap-0 flex flex-col max-h-[92vh] rounded-2xl overflow-hidden">
+          {/* Header */}
+          <DialogHeader className="px-6 py-5 border-b border-gray-100 text-left space-y-0">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#EEF2FF] flex items-center justify-center shrink-0">
+                <Mail className="w-5 h-5 text-[#4379EE]" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-bold text-[#202224]">
+                  Send invitation email
+                </DialogTitle>
+                <DialogDescription className="mt-0.5">
+                  Compose and preview the message, choose who receives it, and attach files.
+                  Each person gets their own individual email.
+                </DialogDescription>
+              </div>
+            </div>
           </DialogHeader>
 
+          {/* Body */}
           <div className="grid lg:grid-cols-2 flex-1 min-h-0 overflow-y-auto lg:overflow-hidden">
-            {/* Compose form */}
-            <div className="p-6 space-y-5 lg:overflow-y-auto lg:border-r border-gray-100">
+            {/* Compose / configure */}
+            <div className="p-6 space-y-6 lg:overflow-y-auto lg:border-r border-gray-100">
+              {/* Subject */}
               <div className="space-y-1.5">
-                <label className="text-sm font-medium text-[#202224]">Subject</label>
+                <div className="flex items-center justify-between">
+                  <label className="text-sm font-medium text-[#202224]">Subject</label>
+                  <span className="text-xs text-gray-400">{subject.length}/{MAX_SUBJECT}</span>
+                </div>
                 <Input
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
-                  maxLength={200}
+                  maxLength={MAX_SUBJECT}
                   placeholder="Email subject"
                 />
               </div>
 
+              {/* Message */}
               <div className="space-y-1.5">
-                <label className="text-sm font-medium text-[#202224]">Message</label>
+                <div className="flex items-center justify-between">
+                  <label className="text-sm font-medium text-[#202224]">Message</label>
+                  <span className="text-xs text-gray-400">{body.length}/{MAX_BODY}</span>
+                </div>
                 <Textarea
                   value={body}
                   onChange={(e) => setBody(e.target.value)}
                   rows={12}
-                  maxLength={20000}
+                  maxLength={MAX_BODY}
                   className="font-mono text-xs leading-relaxed resize-y min-h-[220px]"
                   placeholder="Email body"
                 />
                 <p className="text-xs text-gray-400">
-                  Plain text. Blank lines separate paragraphs. Brand header, hero image, and
-                  footer are added automatically.
+                  Plain text — blank lines separate paragraphs. The innoZverse header, hero
+                  image, and footer are added automatically.
                 </p>
               </div>
 
               {/* Recipients */}
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <label className="text-sm font-medium text-[#202224] flex items-center gap-1.5">
                     <Users className="w-4 h-4 text-gray-400" />
-                    Recipients ({selected.size}/{recipients.length})
+                    Recipients
+                    <span className="ml-1 rounded-full bg-[#EEF2FF] text-[#4379EE] text-xs font-semibold px-2 py-0.5">
+                      {selected.size} / {recipients.length}
+                    </span>
                   </label>
-                  <button
-                    type="button"
-                    onClick={toggleAll}
-                    className="text-xs font-medium text-[#4379EE] hover:underline"
-                  >
-                    {allSelected ? 'Clear all' : 'Select all'}
-                  </button>
+                  <div className="flex items-center gap-3 text-xs font-medium">
+                    <button type="button" onClick={selectAll} disabled={allSelected} className="text-[#4379EE] hover:underline disabled:text-gray-300 disabled:no-underline">
+                      Select all
+                    </button>
+                    <button type="button" onClick={clearAll} disabled={selected.size === 0} className="text-gray-500 hover:underline disabled:text-gray-300 disabled:no-underline">
+                      Clear
+                    </button>
+                  </div>
                 </div>
-                <div className="max-h-44 overflow-y-auto rounded-xl border border-gray-200 divide-y divide-gray-50">
-                  {recipients.map((r) => (
-                    <label
-                      key={r.email}
-                      className="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-gray-50"
+
+                <div className="rounded-xl border border-gray-200 overflow-hidden">
+                  {/* Search */}
+                  <div className="relative border-b border-gray-100">
+                    <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder="Search by name or email"
+                      className="w-full pl-9 pr-3 py-2.5 text-sm focus:outline-none placeholder:text-gray-400"
+                    />
+                  </div>
+
+                  {query.trim() && filtered.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={selectFiltered}
+                      className="w-full text-left px-3 py-2 text-xs font-medium text-[#4379EE] bg-blue-50/50 hover:bg-blue-50 border-b border-gray-100"
                     >
-                      <Checkbox
-                        checked={selected.has(r.email)}
-                        onCheckedChange={() => toggleRecipient(r.email)}
-                      />
-                      <div className="min-w-0">
-                        <p className="text-sm text-[#202224] truncate">{r.name || r.email}</p>
-                        {r.name && <p className="text-xs text-gray-400 truncate">{r.email}</p>}
-                      </div>
-                    </label>
-                  ))}
+                      Select all {filtered.length} matching
+                    </button>
+                  )}
+
+                  <div className="max-h-52 overflow-y-auto divide-y divide-gray-50">
+                    {filtered.length === 0 ? (
+                      <p className="px-3 py-6 text-center text-sm text-gray-400">
+                        No people match &ldquo;{query}&rdquo;
+                      </p>
+                    ) : (
+                      filtered.map((r) => {
+                        const checked = selected.has(r.email)
+                        return (
+                          <label
+                            key={r.email}
+                            className={`flex items-center gap-3 px-3 py-2 cursor-pointer transition-colors ${checked ? 'bg-blue-50/40' : 'hover:bg-gray-50'}`}
+                          >
+                            <Checkbox checked={checked} onCheckedChange={() => toggleRecipient(r.email)} />
+                            <div className="w-7 h-7 rounded-full bg-[#4379EE]/10 text-[#4379EE] flex items-center justify-center text-xs font-semibold shrink-0">
+                              {(r.name || r.email).charAt(0).toUpperCase()}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm text-[#202224] truncate">{r.name || r.email}</p>
+                              {r.name && <p className="text-xs text-gray-400 truncate">{r.email}</p>}
+                            </div>
+                          </label>
+                        )
+                      })
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -256,19 +347,18 @@ export function ComposeEmailButton({
                     {files.map((f, i) => (
                       <div
                         key={`${f.name}-${f.size}-${i}`}
-                        className="flex items-center justify-between gap-2 rounded-lg bg-gray-50 border border-gray-100 px-3 py-2"
+                        className="flex items-center gap-2.5 rounded-lg bg-gray-50 border border-gray-100 px-3 py-2"
                       >
-                        <span className="text-sm text-[#202224] truncate">{f.name}</span>
-                        <span className="flex items-center gap-2 shrink-0">
-                          <span className="text-xs text-gray-400">{fmtBytes(f.size)}</span>
-                          <button
-                            type="button"
-                            onClick={() => removeFile(i)}
-                            className="w-6 h-6 rounded-md bg-white border border-gray-200 text-gray-400 hover:text-red-500 hover:border-red-200 flex items-center justify-center"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </span>
+                        <FileText className="w-4 h-4 text-gray-400 shrink-0" />
+                        <span className="text-sm text-[#202224] truncate flex-1">{f.name}</span>
+                        <span className="text-xs text-gray-400 shrink-0">{fmtBytes(f.size)}</span>
+                        <button
+                          type="button"
+                          onClick={() => removeFile(i)}
+                          className="w-6 h-6 rounded-md bg-white border border-gray-200 text-gray-400 hover:text-red-500 hover:border-red-200 flex items-center justify-center shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     ))}
                   </div>
@@ -283,63 +373,85 @@ export function ComposeEmailButton({
                     e.target.value = ''
                   }}
                 />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={files.length >= MAX_FILES}
-                  className="inline-flex items-center gap-2 rounded-lg border border-dashed border-gray-300 hover:border-[#4379EE] text-sm text-gray-600 px-3 py-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <Paperclip className="w-4 h-4" />
-                  Add files
-                </button>
-                <p className="text-xs text-gray-400">
-                  Up to {MAX_FILES} files, {fmtBytes(totalBytes)} / 10 MB used.
-                </p>
+                <div className="flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={files.length >= MAX_FILES}
+                    className="inline-flex items-center gap-2 rounded-lg border border-dashed border-gray-300 hover:border-[#4379EE] text-sm text-gray-600 px-3 py-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <Paperclip className="w-4 h-4" />
+                    Add files
+                  </button>
+                  <span className="text-xs text-gray-400">
+                    {fmtBytes(totalBytes)} / 10 MB · {files.length}/{MAX_FILES}
+                  </span>
+                </div>
               </div>
             </div>
 
-            {/* Live preview (beside the form on desktop, stacked below on mobile) */}
+            {/* Live preview */}
             <div className="bg-gray-50 p-6 lg:overflow-y-auto border-t lg:border-t-0 border-gray-100">
               <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-3">Preview</p>
               <iframe
                 title="Email preview"
                 srcDoc={previewHtml}
                 sandbox=""
-                className="w-full h-[420px] lg:h-[560px] rounded-xl border border-gray-200 bg-white"
+                className="w-full h-[420px] lg:h-[600px] rounded-xl border border-gray-200 bg-white"
               />
             </div>
           </div>
 
           {/* Footer */}
-          <div className="px-6 py-4 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <p className="text-sm text-red-600 min-h-[20px]">{error}</p>
-            <div className="flex items-center gap-2 sm:justify-end">
-              <button
-                type="button"
-                onClick={() => handleOpenChange(false)}
-                disabled={sending}
-                className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSend}
-                disabled={!canSend}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#4379EE] hover:bg-[#3568d4] text-white font-medium px-5 py-2 text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {sending ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Sending...
-                  </>
-                ) : (
-                  <>
-                    <Mail className="w-4 h-4" />
-                    Send to {selected.size}
-                  </>
-                )}
-              </button>
+          <div className="px-6 py-4 border-t border-gray-100 space-y-3">
+            {selected.size > LARGE_SEND && (
+              <div className="flex items-center gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                This will send {selected.size} individual emails. Double-check the recipient list.
+              </div>
+            )}
+            {error && <p className="text-sm text-red-600">{error}</p>}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <p className="text-sm text-gray-500">
+                {selected.size === 0
+                  ? 'No recipients selected'
+                  : `Sending to ${selected.size} of ${recipients.length} ${recipients.length === 1 ? 'account' : 'accounts'}`}
+              </p>
+              <div className="flex items-center gap-2 sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => handleOpenChange(false)}
+                  disabled={sending}
+                  className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={onSendClick}
+                  disabled={!canSend}
+                  className={`inline-flex items-center gap-2 rounded-xl text-white font-medium px-5 py-2 text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                    confirming ? 'bg-amber-600 hover:bg-amber-700' : 'bg-[#4379EE] hover:bg-[#3568d4]'
+                  }`}
+                >
+                  {sending ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Sending...
+                    </>
+                  ) : confirming ? (
+                    <>
+                      <AlertTriangle className="w-4 h-4" />
+                      Confirm — send to {selected.size}
+                    </>
+                  ) : (
+                    <>
+                      <Mail className="w-4 h-4" />
+                      Send to {selected.size}
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
         </DialogContent>
